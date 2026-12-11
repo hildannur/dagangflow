@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "@fontsource-variable/plus-jakarta-sans";
+@import "@fontsource-variable/plus-jakarta-sans/wght-italic.css";
 
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';
@@ -6,87 +8,68 @@
 @source '../**/*.js';
 @source '../**/*.vue';
 
-@font-face {
-    font-family: 'SF Pro Display';
-    src: url('/sf-pro-display/SFPRODISPLAYREGULAR.OTF') format('opentype');
-    font-weight: 400;
-    font-style: normal;
-    font-display: swap;
+/* ==========================================
+   DAGANGFLOW - PLUS JAKARTA SANS TYPOGRAPHY
+   ========================================== */
+
+main,
+main * {
+    font-family: 'Plus Jakarta Sans Variable',
+        system-ui,
+        -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
 }
 
-@font-face {
-    font-family: 'SF Pro Display';
-    src: url('/sf-pro-display/SFPRODISPLAYMEDIUM.OTF') format('opentype');
-    font-weight: 500;
-    font-style: normal;
-    font-display: swap;
-}
+/* Font weight yang lebih lembut */
 
-@font-face {
-    font-family: 'SF Pro Display';
-    src: url('/sf-pro-display/SFPRODISPLAYBOLD.OTF') format('opentype');
+main .font-black {
     font-weight: 700;
-    font-style: normal;
-    font-display: swap;
 }
 
-@font-face {
-    font-family: 'SF Pro Display';
-    src: url('/sf-pro-display/SFPRODISPLAYTHINITALIC.OTF') format('opentype');
-    font-weight: 100;
-    font-style: italic;
-    font-display: swap;
+main .font-extrabold {
+    font-weight: 700;
 }
 
-@font-face {
-    font-family: 'SF Pro Display';
-    src: url('/sf-pro-display/SFPRODISPLAYULTRALIGHTITALIC.OTF') format('opentype');
-    font-weight: 200;
-    font-style: italic;
-    font-display: swap;
-}
-
-@font-face {
-    font-family: 'SF Pro Display';
-    src: url('/sf-pro-display/SFPRODISPLAYLIGHTITALIC.OTF') format('opentype');
-    font-weight: 300;
-    font-style: italic;
-    font-display: swap;
-}
-
-@font-face {
-    font-family: 'SF Pro Display';
-    src: url('/sf-pro-display/SFPRODISPLAYSEMIBOLDITALIC.OTF') format('opentype');
+main .font-bold {
     font-weight: 600;
-    font-style: italic;
-    font-display: swap;
 }
 
-@font-face {
-    font-family: 'SF Pro Display';
-    src: url('/sf-pro-display/SFPRODISPLAYHEAVYITALIC.OTF') format('opentype');
-    font-weight: 800;
-    font-style: italic;
-    font-display: swap;
+main .font-semibold {
+    font-weight: 500;
 }
 
-@font-face {
-    font-family: 'SF Pro Display';
-    src: url('/sf-pro-display/SFPRODISPLAYBLACKITALIC.OTF') format('opentype');
-    font-weight: 900;
-    font-style: italic;
-    font-display: swap;
+main .font-medium {
+    font-weight: 500;
 }
 
-* {
-    font-family: 'SF Pro Display', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+main .font-normal {
+    font-weight: 400;
 }
 
-html,
-body,
-button,
-input,
-select,
-textarea {
-    font-family: 'SF Pro Display', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+/* Tipografi judul */
+
+main h1,
+main h2,
+main h3,
+main h4 {
+    letter-spacing: -0.025em;
+}
+
+/* Tipografi form */
+
+main input,
+main select,
+main textarea,
+main button {
+    font-family: 'Plus Jakarta Sans Variable',
+        sans-serif;
+}
+
+/* Placeholder */
+
+main input::placeholder,
+main textarea::placeholder {
+    font-weight: 400;
 }
