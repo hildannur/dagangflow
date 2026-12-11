@@ -1,11 +1,9 @@
 <?php
-
 namespace App\Http\Controllers;
 
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\Expense;
-use App\Models\Customer;
 use Illuminate\Support\Carbon;
 
 class DashboardController extends Controller
@@ -24,10 +22,6 @@ class DashboardController extends Controller
             ->get();
 
         $expenses = Expense::where('user_id', $userId)
-            ->latest()
-            ->get();
-
-        $customers = Customer::where('user_id', $userId)
             ->latest()
             ->get();
 
@@ -77,7 +71,11 @@ class DashboardController extends Controller
             return ($sale->product->cost_price ?? 0) * $sale->quantity;
         });
 
-        $estimatedProfit = $monthlyRevenue - $monthlyCOGS - $monthlyPlatformFees - $monthlyExpenseTotal;
+        $estimatedProfit = $monthlyRevenue
+            - $monthlyCOGS
+            - $monthlyPlatformFees
+            - $monthlyExpenseTotal;
+
         $totalTransactions = $monthlySales->count();
 
         $previousRevenue = $previousMonthSales->sum('gross_total');
@@ -88,7 +86,11 @@ class DashboardController extends Controller
             return ($sale->product->cost_price ?? 0) * $sale->quantity;
         });
 
-        $previousProfit = $previousRevenue - $previousCOGS - $previousPlatformFees - $previousExpenseTotal;
+        $previousProfit = $previousRevenue
+            - $previousCOGS
+            - $previousPlatformFees
+            - $previousExpenseTotal;
+
         $previousTransactions = $previousMonthSales->count();
 
         $revenueTrend = $this->calculateTrend($monthlyRevenue, $previousRevenue);
@@ -154,8 +156,7 @@ class DashboardController extends Controller
             'maxDailySales',
             'products',
             'sales',
-            'expenses',
-            'customers'
+            'expenses'
         ));
     }
 
@@ -177,7 +178,9 @@ class DashboardController extends Controller
             ];
         }
 
-        $percent = round((($current - $previous) / max(abs($previous), 1)) * 100);
+        $percent = round(
+            (($current - $previous) / max(abs($previous), 1)) * 100
+        );
 
         if ($percent > 0) {
             return [

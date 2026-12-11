@@ -1,22 +1,47 @@
+
 <?php
 
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Routing\Middleware\SubstituteBindings;
+use App\Http\Middleware\EnsureOwner;
+use App\Http\Middleware\EnsureSuperadmin;
+use App\Http\Middleware\PreventDemoWriteAccess;
 
-return Application::configure(basePath: dirname(__DIR__))
+return Application::configure(
+    basePath: dirname(__DIR__)
+)
     ->withRouting(
-        web: __DIR__.'/../routes/web.php',
-        commands: __DIR__.'/../routes/console.php',
+        web: __DIR__ . '/../routes/web.php',
+        commands: __DIR__ . '/../routes/console.php',
         health: '/up',
     )
+
     ->withMiddleware(function (Middleware $middleware) {
+
         $middleware->alias([
-            'owner' => \App\Http\Middleware\EnsureOwner::class,
-            'superadmin' => \App\Http\Middleware\EnsureSuperadmin::class,
-            'demo.readonly' => \App\Http\Middleware\PreventDemoWriteAccess::class,
+            'owner' => EnsureOwner::class,
+
+            'superadmin' => EnsureSuperadmin::class,
+
+            'demo.readonly' => PreventDemoWriteAccess::class,
         ]);
+
+        /*
+        |--------------------------------------------------------------------------
+        | Aktifkan database demo sebelum Route Model Binding
+        |--------------------------------------------------------------------------
+        */
+
+        $middleware->prependToPriorityList(
+            SubstituteBindings::class,
+            PreventDemoWriteAccess::class
+        );
     })
+
     ->withExceptions(function (Exceptions $exceptions): void {
         //
-    })->create();
+    })
+
+    ->create();

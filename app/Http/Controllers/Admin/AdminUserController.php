@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\Customer;
 use App\Models\Expense;
 use App\Models\Product;
 use App\Models\Sale;
@@ -459,7 +458,6 @@ class AdminUserController extends Controller
         DB::transaction(function () use ($user) {
             Sale::where('user_id', $user->id)->delete();
             Expense::where('user_id', $user->id)->delete();
-            Customer::where('user_id', $user->id)->delete();
             Product::where('user_id', $user->id)->delete();
 
             $user->delete();

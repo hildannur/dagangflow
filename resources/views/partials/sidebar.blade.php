@@ -1,3 +1,4 @@
+
 <!-- Desktop Sidebar -->
 <aside class="fixed inset-y-0 left-0 z-40 w-72 bg-[#0F172A] text-white hidden lg:flex flex-col">
     <div class="px-8 py-7 border-b border-white/10 shrink-0">
@@ -16,6 +17,7 @@
     </div>
 
     <nav class="flex-1 px-5 py-6 space-y-2 overflow-y-auto">
+
         <a href="/dashboard" class="flex items-center gap-3 px-4 py-3 rounded-xl transition {{ request()->is('dashboard') ? 'bg-emerald-500 text-white font-medium shadow-lg shadow-emerald-500/20' : 'text-slate-300 hover:bg-white/10 hover:text-white' }}">
             <x-lucide-layout-dashboard class="w-5 h-5 shrink-0" />
             <span>Dashboard</span>
@@ -36,11 +38,6 @@
             <span>Pengeluaran</span>
         </a>
 
-        <a href="/customers" class="flex items-center gap-3 px-4 py-3 rounded-xl transition {{ request()->is('customers') ? 'bg-emerald-500 text-white font-medium shadow-lg shadow-emerald-500/20' : 'text-slate-300 hover:bg-white/10 hover:text-white' }}">
-            <x-lucide-users class="w-5 h-5 shrink-0" />
-            <span>Customers</span>
-        </a>
-
         <a href="/reports" class="flex items-center gap-3 px-4 py-3 rounded-xl transition {{ request()->is('reports') ? 'bg-emerald-500 text-white font-medium shadow-lg shadow-emerald-500/20' : 'text-slate-300 hover:bg-white/10 hover:text-white' }}">
             <x-lucide-chart-column-big class="w-5 h-5 shrink-0" />
             <span>Laporan</span>
@@ -50,8 +47,10 @@
             <x-lucide-circle-help class="w-5 h-5 shrink-0" />
             <span>Pusat Bantuan</span>
         </a>
+
     </nav>
 </aside>
+
 
 <!-- Mobile Sidebar -->
 <aside
@@ -84,6 +83,7 @@
     </div>
 
     <nav class="flex-1 px-5 py-6 space-y-2 overflow-y-auto">
+
         <a href="/dashboard" onclick="closeMobileSidebar()" class="flex items-center gap-3 px-4 py-3 rounded-xl transition {{ request()->is('dashboard') ? 'bg-emerald-500 text-white font-medium shadow-lg shadow-emerald-500/20' : 'text-slate-300 hover:bg-white/10 hover:text-white' }}">
             <x-lucide-layout-dashboard class="w-5 h-5 shrink-0" />
             <span>Dashboard</span>
@@ -104,11 +104,6 @@
             <span>Pengeluaran</span>
         </a>
 
-        <a href="/customers" onclick="closeMobileSidebar()" class="flex items-center gap-3 px-4 py-3 rounded-xl transition {{ request()->is('customers') ? 'bg-emerald-500 text-white font-medium shadow-lg shadow-emerald-500/20' : 'text-slate-300 hover:bg-white/10 hover:text-white' }}">
-            <x-lucide-users class="w-5 h-5 shrink-0" />
-            <span>Customers</span>
-        </a>
-
         <a href="/reports" onclick="closeMobileSidebar()" class="flex items-center gap-3 px-4 py-3 rounded-xl transition {{ request()->is('reports') ? 'bg-emerald-500 text-white font-medium shadow-lg shadow-emerald-500/20' : 'text-slate-300 hover:bg-white/10 hover:text-white' }}">
             <x-lucide-chart-column-big class="w-5 h-5 shrink-0" />
             <span>Laporan</span>
@@ -118,5 +113,6 @@
             <x-lucide-circle-help class="w-5 h-5 shrink-0" />
             <span>Pusat Bantuan</span>
         </a>
+
     </nav>
 </aside>
