@@ -274,6 +274,15 @@ Route::post('/reset-password', function (Request $request) {
     $status = Password::reset(
         $request->only('email', 'password', 'password_confirmation', 'token'),
         function ($user, string $password) {
+            // Tolak password baru jika sama dengan password yang sedang tersimpan.
+            // Exception validasi ini terjadi sebelum token reset dihapus oleh Laravel,
+            // sehingga pengguna masih bisa mencoba password lain dengan link yang sama.
+            if (Hash::check($password, $user->getAuthPassword())) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'password' => 'Password baru harus berbeda dari password lama. Silakan pilih password lain.',
+                ]);
+            }
+
             $user->forceFill([
                 'password' => Hash::make($password),
                 'remember_token' => Str::random(60),

@@ -1,28 +1,24 @@
 <?php
 
 use Illuminate\Database\Migrations\Migration;
-use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
     /**
-     * Run the migrations.
+     * The password_reset_tokens table is already created by the initial
+     * 0001_01_01_000000_create_users_table migration in this project.
+     *
+     * This timestamped migration is retained for compatibility with existing
+     * migration histories, but intentionally does nothing. Creating or
+     * dropping the table here would conflict with the initial migration.
      */
     public function up(): void
     {
-        Schema::create('password_reset_tokens', function (Blueprint $table) {
-            $table->string('email')->primary();
-            $table->string('token');
-            $table->timestamp('created_at')->nullable();
-        });
+        // Intentionally left blank.
     }
 
-    /**
-     * Reverse the migrations.
-     */
     public function down(): void
     {
-        Schema::dropIfExists('password_reset_tokens');
+        // Intentionally left blank; the initial migration owns this table.
     }
 };
