@@ -22,3 +22,7 @@
 Homestead.json
 Homestead.yaml
 Thumbs.db
+.env.hosting
+.env.testing
+/database/*.sqlite
+/database/*.sqlite-*

@@ -13,6 +13,7 @@ class Sale extends Model
         'user_id',
         'product_id',
         'channel',
+        'user_channel_id',
         'quantity',
         'selling_price',
         'gross_total',
@@ -22,6 +23,11 @@ class Sale extends Model
         'note',
         'sale_date',
     ];
+
+    public function userChannel()
+    {
+        return $this->belongsTo(UserChannel::class);
+    }
 
     public function product()
     {

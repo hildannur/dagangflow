@@ -44,6 +44,11 @@ if (ownerSalesTable) {
         dataUrl: ownerSalesTable.dataset.dataUrl,
         createUrl: ownerSalesTable.dataset.createUrl,
         editBaseUrl: ownerSalesTable.dataset.editBaseUrl,
+
+        channelSearchUrl: ownerSalesTable.dataset.channelSearchUrl,
+        channelSelectUrl: ownerSalesTable.dataset.channelSelectUrl,
+        channelCreateUrl: ownerSalesTable.dataset.channelCreateUrl,
+
         csrfToken: ownerSalesTable.dataset.csrfToken,
     }).mount('#owner-sales-table');
 }

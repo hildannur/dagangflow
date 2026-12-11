@@ -4,15 +4,20 @@ namespace App\Http\Controllers;
 
 use App\Models\Product;
 use App\Models\Sale;
+use App\Models\UserChannel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class SaleController extends Controller
 {
+    /**
+     * Menampilkan halaman penjualan.
+     */
     public function index(Request $request)
     {
-        $userId = auth()->id();
+        $userId = $request->user()->id;
 
         $startDate = $request->query('start_date')
             ? Carbon::parse($request->query('start_date'))->startOfDay()
@@ -64,15 +69,19 @@ class SaleController extends Controller
         ));
     }
 
+    /**
+     * Menyediakan data transaksi untuk frontend.
+     */
     public function data(Request $request)
     {
-        $search = $request->query('search');
+        $userId = $request->user()->id;
+        $search = trim((string) $request->query('search', ''));
         $channel = $request->query('channel');
         $sort = $request->query('sort', 'latest');
 
         $query = Sale::with('product')
-            ->where('user_id', auth()->id())
-            ->when($search, function ($query) use ($search) {
+            ->where('user_id', $userId)
+            ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($subQuery) use ($search) {
                     $subQuery->where('channel', 'like', "%{$search}%")
                         ->orWhere('status', 'like', "%{$search}%")
@@ -99,7 +108,7 @@ class SaleController extends Controller
 
         $sales = $query->paginate(10);
 
-        $products = Product::where('user_id', auth()->id())
+        $products = Product::where('user_id', $userId)
             ->where('stock', '>', 0)
             ->orderBy('name')
             ->get()
@@ -113,7 +122,8 @@ class SaleController extends Controller
             })
             ->values();
 
-        $channels = Sale::where('user_id', auth()->id())
+        // Channel historis tetap tersedia untuk filter transaksi lama.
+        $channels = Sale::where('user_id', $userId)
             ->whereNotNull('channel')
             ->where('channel', '!=', '')
             ->select('channel')
@@ -130,6 +140,8 @@ class SaleController extends Controller
                         'product_id' => $sale->product_id,
                         'product_name' => $sale->product->name ?? 'Produk terhapus',
                         'channel' => $sale->channel,
+                        'user_channel_id' => $sale->user_channel_id,
+
                         'quantity' => number_format((int) $sale->quantity, 0, ',', '.'),
                         'quantity_raw' => (int) $sale->quantity,
 
@@ -147,9 +159,11 @@ class SaleController extends Controller
 
                         'status' => $sale->status,
                         'note' => $sale->note,
+
                         'sale_date' => $sale->sale_date
                             ? Carbon::parse($sale->sale_date)->format('d M Y')
                             : null,
+
                         'sale_date_raw' => $sale->sale_date
                             ? Carbon::parse($sale->sale_date)->format('Y-m-d')
                             : null,
@@ -170,16 +184,34 @@ class SaleController extends Controller
             ->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     }
 
+    /**
+     * Mencatat penjualan baru dan mengurangi stok.
+     */
     public function store(Request $request)
     {
-        $request->merge([
-            'quantity' => preg_replace('/\D/', '', $request->quantity),
-            'platform_fee' => preg_replace('/\D/', '', $request->platform_fee),
-        ]);
+        $userId = $request->user()->id;
+
+        $this->normalizeNumericInputs($request);
 
         $data = $request->validate([
-            'product_id' => ['required', 'exists:products,id'],
+            'product_id' => [
+                'required',
+                'integer',
+                Rule::exists('products', 'id')->where(
+                    fn ($query) => $query->where('user_id', $userId)
+                ),
+            ],
+
             'channel' => ['required', 'string', 'max:255'],
+
+            'user_channel_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('user_channels', 'id')->where(
+                    fn ($query) => $query->where('user_id', $userId)
+                ),
+            ],
+
             'quantity' => ['required', 'integer', 'min:1'],
             'platform_fee' => ['nullable', 'integer', 'min:0'],
             'status' => ['nullable', 'string', 'max:255'],
@@ -187,11 +219,62 @@ class SaleController extends Controller
             'sale_date' => ['nullable', 'date'],
         ]);
 
-        $product = Product::where('user_id', auth()->id())
-            ->where('id', $data['product_id'])
-            ->firstOrFail();
+        $userChannel = !empty($data['user_channel_id'])
+            ? UserChannel::where('user_id', $userId)
+                ->findOrFail($data['user_channel_id'])
+            : null;
 
-        if ($product->stock < $data['quantity']) {
+        if ($userChannel) {
+            $data['channel'] = $userChannel->name;
+        }
+
+        $quantity = (int) $data['quantity'];
+        $platformFee = (int) ($data['platform_fee'] ?? 0);
+
+        $created = DB::transaction(function () use (
+            $data,
+            $userId,
+            $quantity,
+            $platformFee,
+            $userChannel
+        ) {
+            // Lock produk untuk mencegah stok terjual dua kali bersamaan.
+            $product = Product::where('user_id', $userId)
+                ->where('id', $data['product_id'])
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ((int) $product->stock < $quantity) {
+                return false;
+            }
+
+            $sellingPrice = (int) $product->selling_price;
+            $grossTotal = $sellingPrice * $quantity;
+            $netTotal = $grossTotal - $platformFee;
+
+            Sale::create([
+                'user_id' => $userId,
+                'product_id' => $product->id,
+                'channel' => $data['channel'],
+                'user_channel_id' => $userChannel?->id,
+
+                'quantity' => $quantity,
+                'selling_price' => $sellingPrice,
+                'gross_total' => $grossTotal,
+                'platform_fee' => $platformFee,
+                'net_total' => $netTotal,
+
+                'status' => $data['status'] ?? 'Selesai',
+                'note' => $data['note'] ?? null,
+                'sale_date' => $data['sale_date'] ?? now()->toDateString(),
+            ]);
+
+            $product->decrement('stock', $quantity);
+
+            return true;
+        }, 3);
+
+        if (!$created) {
             if ($request->expectsJson()) {
                 return response()->json([
                     'success' => false,
@@ -204,30 +287,6 @@ class SaleController extends Controller
             ])->withInput();
         }
 
-        DB::transaction(function () use ($data, $product) {
-            $sellingPrice = (int) $product->selling_price;
-            $quantity = (int) $data['quantity'];
-            $grossTotal = $sellingPrice * $quantity;
-            $platformFee = (int) ($data['platform_fee'] ?? 0);
-            $netTotal = $grossTotal - $platformFee;
-
-            Sale::create([
-                'user_id' => auth()->id(),
-                'product_id' => $product->id,
-                'channel' => $data['channel'],
-                'quantity' => $quantity,
-                'selling_price' => $sellingPrice,
-                'gross_total' => $grossTotal,
-                'platform_fee' => $platformFee,
-                'net_total' => $netTotal,
-                'status' => $data['status'] ?? 'Selesai',
-                'note' => $data['note'] ?? null,
-                'sale_date' => $data['sale_date'] ?? now()->toDateString(),
-            ]);
-
-            $product->decrement('stock', $quantity);
-        });
-
         if ($request->expectsJson()) {
             return response()->json([
                 'success' => true,
@@ -238,18 +297,36 @@ class SaleController extends Controller
         return redirect('/sales')->with('success', 'Penjualan berhasil dicatat.');
     }
 
+    /**
+     * Memperbarui transaksi dan menyesuaikan stok.
+     */
     public function update(Request $request, Sale $sale)
     {
-        abort_if($sale->user_id !== auth()->id(), 403);
+        $userId = $request->user()->id;
 
-        $request->merge([
-            'quantity' => preg_replace('/\D/', '', $request->quantity),
-            'platform_fee' => preg_replace('/\D/', '', $request->platform_fee),
-        ]);
+        abort_if((int) $sale->user_id !== (int) $userId, 403);
+
+        $this->normalizeNumericInputs($request);
 
         $data = $request->validate([
-            'product_id' => ['required', 'exists:products,id'],
+            'product_id' => [
+                'required',
+                'integer',
+                Rule::exists('products', 'id')->where(
+                    fn ($query) => $query->where('user_id', $userId)
+                ),
+            ],
+
             'channel' => ['required', 'string', 'max:255'],
+
+            'user_channel_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('user_channels', 'id')->where(
+                    fn ($query) => $query->where('user_id', $userId)
+                ),
+            ],
+
             'quantity' => ['required', 'integer', 'min:1'],
             'platform_fee' => ['nullable', 'integer', 'min:0'],
             'status' => ['nullable', 'string', 'max:255'],
@@ -257,74 +334,130 @@ class SaleController extends Controller
             'sale_date' => ['nullable', 'date'],
         ]);
 
-        $oldProduct = $sale->product;
+        // Pertahankan relasi lama jika form lama tidak mengirim ID channel.
+        $userChannelId = array_key_exists('user_channel_id', $data)
+            ? $data['user_channel_id']
+            : $sale->user_channel_id;
 
-        $newProduct = Product::where('user_id', auth()->id())
-            ->where('id', $data['product_id'])
-            ->firstOrFail();
+        $userChannel = !empty($userChannelId)
+            ? UserChannel::where('user_id', $userId)
+                ->findOrFail($userChannelId)
+            : null;
 
-        DB::beginTransaction();
+        if ($userChannel) {
+            $data['channel'] = $userChannel->name;
+        }
 
-        try {
-            if ($oldProduct && $oldProduct->user_id === auth()->id()) {
-                $oldProduct->increment('stock', $sale->quantity);
+        $quantity = (int) $data['quantity'];
+        $platformFee = (int) ($data['platform_fee'] ?? 0);
+
+        $updated = DB::transaction(function () use (
+            $sale,
+            $data,
+            $userId,
+            $quantity,
+            $platformFee,
+            $userChannel
+        ) {
+            // Lock transaksi yang sedang diedit.
+            $lockedSale = Sale::where('user_id', $userId)
+                ->whereKey($sale->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $productIds = array_values(array_unique(array_filter([
+                $lockedSale->product_id,
+                $data['product_id'],
+            ], fn ($id) => $id !== null)));
+
+            // Lock produk dalam urutan ID untuk mengurangi risiko deadlock.
+            $lockedProducts = Product::where('user_id', $userId)
+                ->whereIn('id', $productIds)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
+            $newProduct = $lockedProducts->get($data['product_id']);
+
+            if (!$newProduct) {
+                abort(404, 'Produk tidak ditemukan.');
             }
 
-            $newProduct->refresh();
+            $oldProduct = $lockedSale->product_id
+                ? $lockedProducts->get($lockedSale->product_id)
+                : null;
 
-            if ($newProduct->stock < $data['quantity']) {
-                if ($oldProduct && $oldProduct->user_id === auth()->id()) {
-                    $oldProduct->decrement('stock', $sale->quantity);
+            $oldQuantity = (int) $lockedSale->quantity;
+
+            $sameProduct = $oldProduct
+                && (int) $oldProduct->id === (int) $newProduct->id;
+
+            if ($sameProduct) {
+                // Kembalikan stok transaksi lama dalam perhitungan.
+                $availableStock = (int) $newProduct->stock + $oldQuantity;
+
+                if ($availableStock < $quantity) {
+                    return false;
                 }
 
-                DB::rollBack();
+                $newProduct->stock = $availableStock - $quantity;
+                $newProduct->save();
 
-                if ($request->expectsJson()) {
-                    return response()->json([
-                        'success' => false,
-                        'message' => 'Stok produk tidak cukup untuk perubahan penjualan.',
-                    ], 422);
+            } else {
+                if ((int) $newProduct->stock < $quantity) {
+                    return false;
                 }
 
-                return back()->withErrors([
-                    'stock' => 'Stok produk tidak cukup untuk perubahan penjualan.',
-                ])->withInput();
+                // Kembalikan stok produk sebelumnya.
+                if ($oldProduct) {
+                    $oldProduct->stock =
+                        (int) $oldProduct->stock + $oldQuantity;
+
+                    $oldProduct->save();
+                }
+
+                // Kurangi stok produk yang baru dipilih.
+                $newProduct->stock =
+                    (int) $newProduct->stock - $quantity;
+
+                $newProduct->save();
             }
 
             $sellingPrice = (int) $newProduct->selling_price;
-            $quantity = (int) $data['quantity'];
             $grossTotal = $sellingPrice * $quantity;
-            $platformFee = (int) ($data['platform_fee'] ?? 0);
             $netTotal = $grossTotal - $platformFee;
 
-            $sale->update([
+            $lockedSale->update([
                 'product_id' => $newProduct->id,
                 'channel' => $data['channel'],
+                'user_channel_id' => $userChannel?->id,
+
                 'quantity' => $quantity,
                 'selling_price' => $sellingPrice,
                 'gross_total' => $grossTotal,
                 'platform_fee' => $platformFee,
                 'net_total' => $netTotal,
+
                 'status' => $data['status'] ?? 'Selesai',
                 'note' => $data['note'] ?? null,
                 'sale_date' => $data['sale_date'] ?? now()->toDateString(),
             ]);
 
-            $newProduct->decrement('stock', $quantity);
+            return true;
+        }, 3);
 
-            DB::commit();
-        } catch (\Throwable $exception) {
-            DB::rollBack();
-
+        if (!$updated) {
             if ($request->expectsJson()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Gagal memperbarui penjualan.',
-                    'error' => $exception->getMessage(),
-                ], 500);
+                    'message' => 'Stok produk tidak cukup untuk perubahan penjualan.',
+                ], 422);
             }
 
-            return back()->withErrors('Gagal memperbarui penjualan.')->withInput();
+            return back()->withErrors([
+                'stock' => 'Stok produk tidak cukup untuk perubahan penjualan.',
+            ])->withInput();
         }
 
         if ($request->expectsJson()) {
@@ -337,19 +470,37 @@ class SaleController extends Controller
         return redirect('/sales')->with('success', 'Penjualan berhasil diperbarui.');
     }
 
+    /**
+     * Menghapus transaksi dan mengembalikan stok.
+     */
     public function destroy(Request $request, Sale $sale)
     {
-        abort_if($sale->user_id !== auth()->id(), 403);
+        $userId = $request->user()->id;
 
-        DB::transaction(function () use ($sale) {
-            $product = $sale->product;
+        abort_if((int) $sale->user_id !== (int) $userId, 403);
 
-            if ($product && $product->user_id === auth()->id()) {
-                $product->increment('stock', $sale->quantity);
+        DB::transaction(function () use ($sale, $userId) {
+            $lockedSale = Sale::where('user_id', $userId)
+                ->whereKey($sale->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedSale->product_id) {
+                $product = Product::where('user_id', $userId)
+                    ->where('id', $lockedSale->product_id)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($product) {
+                    $product->increment(
+                        'stock',
+                        (int) $lockedSale->quantity
+                    );
+                }
             }
 
-            $sale->delete();
-        });
+            $lockedSale->delete();
+        }, 3);
 
         if ($request->expectsJson()) {
             return response()->json([
@@ -358,12 +509,18 @@ class SaleController extends Controller
             ]);
         }
 
-        return redirect('/sales')->with('success', 'Penjualan berhasil dihapus dan stok dikembalikan.');
+        return redirect('/sales')->with(
+            'success',
+            'Penjualan berhasil dihapus dan stok dikembalikan.'
+        );
     }
 
+    /**
+     * Mengekspor transaksi ke CSV.
+     */
     public function export(Request $request)
     {
-        $userId = auth()->id();
+        $userId = $request->user()->id;
 
         $startDate = $request->query('start_date')
             ? Carbon::parse($request->query('start_date'))->startOfDay()
@@ -390,7 +547,11 @@ class SaleController extends Controller
         $netRevenue = $sales->sum('net_total');
         $totalTransactions = $sales->count();
 
-        $fileName = 'transaksi-dagangflow-' . $startDate->format('Y-m-d') . '-to-' . $endDate->format('Y-m-d') . '.csv';
+        $fileName = 'transaksi-dagangflow-'
+            . $startDate->format('Y-m-d')
+            . '-to-'
+            . $endDate->format('Y-m-d')
+            . '.csv';
 
         return response()->streamDownload(function () use (
             $sales,
@@ -403,10 +564,18 @@ class SaleController extends Controller
         ) {
             $handle = fopen('php://output', 'w');
 
+            // BOM UTF-8 agar CSV terbaca baik oleh Microsoft Excel.
             fprintf($handle, chr(0xEF) . chr(0xBB) . chr(0xBF));
 
             fputcsv($handle, ['EXPORT TRANSAKSI DAGANGFLOW']);
-            fputcsv($handle, ['Periode', $startDate->format('d M Y') . ' - ' . $endDate->format('d M Y')]);
+
+            fputcsv($handle, [
+                'Periode',
+                $startDate->format('d M Y')
+                    . ' - '
+                    . $endDate->format('d M Y'),
+            ]);
+
             fputcsv($handle, []);
 
             fputcsv($handle, ['RINGKASAN TRANSAKSI']);
@@ -414,9 +583,10 @@ class SaleController extends Controller
             fputcsv($handle, ['Total Omzet', $grossRevenue]);
             fputcsv($handle, ['Total Biaya Platform', $platformFees]);
             fputcsv($handle, ['Total Uang Bersih', $netRevenue]);
-            fputcsv($handle, []);
 
+            fputcsv($handle, []);
             fputcsv($handle, ['DETAIL TRANSAKSI']);
+
             fputcsv($handle, [
                 'Tanggal',
                 'Kode Transaksi',
@@ -454,6 +624,29 @@ class SaleController extends Controller
             fclose($handle);
         }, $fileName, [
             'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+
+    /**
+     * Membersihkan input angka dari format seperti Rp dan titik ribuan.
+     */
+    private function normalizeNumericInputs(Request $request): void
+    {
+        $quantity = preg_replace(
+            '/\D/',
+            '',
+            (string) $request->input('quantity', '')
+        );
+
+        $platformFeeInput = $request->input('platform_fee');
+
+        $platformFee = ($platformFeeInput === null || $platformFeeInput === '')
+            ? null
+            : preg_replace('/\D/', '', (string) $platformFeeInput);
+
+        $request->merge([
+            'quantity' => $quantity,
+            'platform_fee' => $platformFee,
         ]);
     }
 }

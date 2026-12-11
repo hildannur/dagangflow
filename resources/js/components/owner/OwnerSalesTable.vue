@@ -1,3 +1,4 @@
+
 <template>
     <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
         <!-- Header -->
@@ -67,7 +68,11 @@
                         class="mt-2 w-full px-4 py-3 rounded-2xl bg-white border border-slate-200 text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
                     >
                         <option value="">Semua channel</option>
-                        <option v-for="channel in channels" :key="channel" :value="channel">
+                        <option
+                            v-for="channel in channels"
+                            :key="channel"
+                            :value="channel"
+                        >
                             {{ channel }}
                         </option>
                     </select>
@@ -169,7 +174,11 @@
                         </td>
                     </tr>
 
-                    <tr v-for="sale in sales" :key="sale.id" class="hover:bg-slate-50/80 transition">
+                    <tr
+                        v-for="sale in sales"
+                        :key="sale.id"
+                        class="hover:bg-slate-50/80 transition"
+                    >
                         <td class="px-6 py-5">
                             <div class="flex items-center gap-4">
                                 <div class="w-11 h-11 rounded-2xl bg-emerald-500 text-white flex items-center justify-center font-black shrink-0">
@@ -335,8 +344,10 @@
             </button>
 
             <p class="text-sm text-slate-500 text-center">
-                Halaman <span class="font-black text-slate-900">{{ meta.current_page || 1 }}</span>
-                dari <span class="font-black text-slate-900">{{ meta.last_page || 1 }}</span>
+                Halaman
+                <span class="font-black text-slate-900">{{ meta.current_page || 1 }}</span>
+                dari
+                <span class="font-black text-slate-900">{{ meta.last_page || 1 }}</span>
             </p>
 
             <button
@@ -349,6 +360,7 @@
             </button>
         </div>
 
+        <!-- Create Modal -->
         <SaleFormModal
             v-if="showCreateModal"
             title="Tambah Penjualan"
@@ -356,11 +368,16 @@
             :saving="saving"
             :form="createForm"
             :products="productsForSelect"
+            :channel-search-url="channelSearchUrl"
+            :channel-select-url="channelSelectUrl"
+            :channel-create-url="channelCreateUrl"
+            :csrf-token="csrfToken"
             submit-label="Simpan Penjualan"
             @close="closeCreateModal"
             @submit="createSale"
         />
 
+        <!-- Edit Modal -->
         <SaleFormModal
             v-if="showEditModal"
             title="Edit Penjualan"
@@ -368,6 +385,10 @@
             :saving="saving"
             :form="editForm"
             :products="productsForSelect"
+            :channel-search-url="channelSearchUrl"
+            :channel-select-url="channelSelectUrl"
+            :channel-create-url="channelCreateUrl"
+            :csrf-token="csrfToken"
             submit-label="Simpan Perubahan"
             @close="closeEditModal"
             @submit="updateSale"
@@ -376,173 +397,471 @@
 </template>
 
 <script setup>
-import { computed, defineComponent, h, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import {
+    computed,
+    defineComponent,
+    h,
+    onBeforeUnmount,
+    onMounted,
+    reactive,
+    ref,
+    watch,
+} from 'vue';
+
+import ChannelPicker from './ChannelPicker.vue';
+
+/*
+|--------------------------------------------------------------------------
+| Helper
+|--------------------------------------------------------------------------
+*/
 
 function formatRibuan(value) {
-    const number = String(value || '').replace(/\D/g, '');
-    if (!number) return '';
+    const number = String(value ?? '').replace(/\D/g, '');
+
+    if (!number) {
+        return '';
+    }
+
     return number.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
 
-const channelOptions = [
-    'Offline',
-    'WhatsApp',
-    'Instagram',
-    'Shopee',
-    'Tokopedia',
-    'TikTok Shop',
-    'GoFood',
-    'GrabFood',
-];
+function cleanNumber(value) {
+    return String(value ?? '').replace(/\D/g, '');
+}
+
+/*
+|--------------------------------------------------------------------------
+| Sale Form Modal
+|--------------------------------------------------------------------------
+*/
 
 const SaleFormModal = defineComponent({
+    name: 'SaleFormModal',
+
     props: {
-        title: String,
-        subtitle: String,
-        saving: Boolean,
-        form: Object,
-        products: Array,
-        submitLabel: String,
+        title: {
+            type: String,
+            default: '',
+        },
+        subtitle: {
+            type: String,
+            default: '',
+        },
+        saving: {
+            type: Boolean,
+            default: false,
+        },
+        form: {
+            type: Object,
+            required: true,
+        },
+        products: {
+            type: Array,
+            default: () => [],
+        },
+        submitLabel: {
+            type: String,
+            default: 'Simpan',
+        },
+        channelSearchUrl: {
+            type: String,
+            required: true,
+        },
+        channelSelectUrl: {
+            type: String,
+            required: true,
+        },
+        channelCreateUrl: {
+            type: String,
+            required: true,
+        },
+        csrfToken: {
+            type: String,
+            required: true,
+        },
     },
+
     emits: ['close', 'submit'],
+
     setup(props, { emit }) {
-        return () => h('div', {
-            class: 'fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center px-4',
-        }, [
-            h('div', { class: 'bg-white rounded-3xl p-6 w-full max-w-lg shadow-xl' }, [
-                h('div', { class: 'flex items-center justify-between mb-6' }, [
-                    h('div', {}, [
-                        h('h3', { class: 'text-xl font-black text-slate-900' }, props.title),
-                        h('p', { class: 'text-sm text-slate-500 mt-1' }, props.subtitle),
-                    ]),
-                    h('button', {
-                        type: 'button',
-                        class: 'w-10 h-10 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700',
-                        onClick: () => emit('close'),
-                    }, '✕'),
-                ]),
-
-                h('form', {
-                    class: 'space-y-4',
-                    onSubmit: (event) => {
-                        event.preventDefault();
-                        emit('submit');
+        return () => h(
+            'div',
+            {
+                class: 'fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center px-4 py-6',
+                onClick: (event) => {
+                    if (event.target === event.currentTarget) {
+                        emit('close');
+                    }
+                },
+            },
+            [
+                h(
+                    'div',
+                    {
+                        class: 'bg-white rounded-3xl p-6 w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-xl',
+                        onClick: (event) => event.stopPropagation(),
                     },
-                }, [
-                    h('div', {}, [
-                        h('label', { class: 'text-sm font-bold text-slate-700' }, 'Produk'),
-                        h('select', {
-                            value: props.form.product_id,
-                            required: true,
-                            class: 'mt-2 w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500',
-                            onChange: (event) => props.form.product_id = event.target.value,
-                        }, [
-                            h('option', { value: '' }, 'Pilih produk'),
-                            ...(props.products || []).map((product) => h('option', {
-                                value: product.id,
-                            }, `${product.name} — stok ${product.stock}`)),
-                        ]),
-                    ]),
+                    [
+                        // Modal header
+                        h(
+                            'div',
+                            {
+                                class: 'flex items-center justify-between mb-6 gap-4',
+                            },
+                            [
+                                h('div', {}, [
+                                    h(
+                                        'h3',
+                                        {
+                                            class: 'text-xl font-black text-slate-900',
+                                        },
+                                        props.title
+                                    ),
 
-                    h('div', {}, [
-                        h('label', { class: 'text-sm font-bold text-slate-700' }, 'Channel'),
-                        h('select', {
-                            value: props.form.channel,
-                            required: true,
-                            class: 'mt-2 w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500',
-                            onChange: (event) => props.form.channel = event.target.value,
-                        }, [
-                            h('option', { value: '' }, 'Pilih channel'),
-                            ...channelOptions.map((channel) => h('option', {
-                                value: channel,
-                            }, channel)),
-                        ]),
-                    ]),
+                                    h(
+                                        'p',
+                                        {
+                                            class: 'text-sm text-slate-500 mt-1',
+                                        },
+                                        props.subtitle
+                                    ),
+                                ]),
 
-                    h('div', { class: 'grid grid-cols-2 gap-3' }, [
-                        h('div', {}, [
-                            h('label', { class: 'text-sm font-bold text-slate-700' }, 'Jumlah Terjual'),
-                            h('input', {
-                                value: props.form.quantity,
-                                type: 'number',
-                                required: true,
-                                min: 1,
-                                class: 'mt-2 w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500',
-                                onInput: (event) => props.form.quantity = event.target.value,
-                            }),
-                        ]),
+                                h(
+                                    'button',
+                                    {
+                                        type: 'button',
+                                        class: 'w-10 h-10 shrink-0 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700',
+                                        onClick: () => emit('close'),
+                                    },
+                                    '✕'
+                                ),
+                            ]
+                        ),
 
-                        h('div', {}, [
-                            h('label', { class: 'text-sm font-bold text-slate-700' }, 'Tanggal'),
-                            h('input', {
-                                value: props.form.sale_date,
-                                type: 'date',
-                                class: 'mt-2 w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500',
-                                onInput: (event) => props.form.sale_date = event.target.value,
-                            }),
-                        ]),
-                    ]),
+                        // Form
+                        h(
+                            'form',
+                            {
+                                class: 'space-y-4',
 
-                    h('div', {}, [
-                        h('label', { class: 'text-sm font-bold text-slate-700' }, 'Biaya Platform'),
-                        h('input', {
-                            value: props.form.platform_fee,
-                            type: 'text',
-                            inputmode: 'numeric',
-                            placeholder: 'Contoh: 2.000',
-                            class: 'mt-2 w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500',
-                            onInput: (event) => props.form.platform_fee = formatRibuan(event.target.value),
-                        }),
-                    ]),
+                                onSubmit: (event) => {
+                                    event.preventDefault();
 
-                    h('div', {}, [
-                        h('label', { class: 'text-sm font-bold text-slate-700' }, 'Status'),
-                        h('select', {
-                            value: props.form.status,
-                            class: 'mt-2 w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500',
-                            onChange: (event) => props.form.status = event.target.value,
-                        }, [
-                            h('option', { value: 'Selesai' }, 'Selesai'),
-                            h('option', { value: 'Diproses' }, 'Diproses'),
-                            h('option', { value: 'Belum Bayar' }, 'Belum Bayar'),
-                        ]),
-                    ]),
+                                    if (!String(props.form.product_id || '').trim()) {
+                                        alert('Silakan pilih produk terlebih dahulu.');
+                                        return;
+                                    }
 
-                    h('div', {}, [
-                        h('label', { class: 'text-sm font-bold text-slate-700' }, 'Catatan'),
-                        h('textarea', {
-                            value: props.form.note,
-                            rows: 3,
-                            class: 'mt-2 w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500',
-                            onInput: (event) => props.form.note = event.target.value,
-                        }),
-                    ]),
+                                    if (!String(props.form.channel || '').trim()) {
+                                        alert('Pilih channel dari hasil pencarian atau tambahkan channel custom terlebih dahulu.');
+                                        return;
+                                    }
 
-                    h('button', {
-                        type: 'submit',
-                        disabled: props.saving,
-                        class: 'w-full py-3 rounded-xl bg-emerald-500 text-white text-sm font-bold hover:bg-emerald-600 disabled:opacity-50 transition',
-                    }, props.saving ? 'Menyimpan...' : props.submitLabel),
-                ]),
-            ]),
-        ]);
+                                    if (
+                                        !Number.isInteger(Number(props.form.quantity)) ||
+                                        Number(props.form.quantity) < 1
+                                    ) {
+                                        alert('Jumlah penjualan minimal 1.');
+                                        return;
+                                    }
+
+                                    emit('submit');
+                                },
+                            },
+                            [
+                                // Product
+                                h('div', {}, [
+                                    h(
+                                        'label',
+                                        {
+                                            class: 'text-sm font-bold text-slate-700',
+                                        },
+                                        'Produk'
+                                    ),
+
+                                    h(
+                                        'select',
+                                        {
+                                            value: props.form.product_id,
+                                            required: true,
+
+                                            class: 'mt-2 w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500',
+
+                                            onChange: (event) => {
+                                                props.form.product_id = event.target.value;
+                                            },
+                                        },
+                                        [
+                                            h(
+                                                'option',
+                                                {
+                                                    value: '',
+                                                },
+                                                'Pilih produk'
+                                            ),
+
+                                            ...(props.products || []).map((product) =>
+                                                h(
+                                                    'option',
+                                                    {
+                                                        key: product.id,
+                                                        value: product.id,
+                                                    },
+                                                    `${product.name} — stok ${product.stock}`
+                                                )
+                                            ),
+                                        ]
+                                    ),
+                                ]),
+
+                                // Global Channel Picker
+                                h(
+                                    ChannelPicker,
+                                    {
+                                        modelValue: props.form.channel,
+                                        userChannelId: props.form.user_channel_id,
+
+                                        searchUrl: props.channelSearchUrl,
+                                        selectUrl: props.channelSelectUrl,
+                                        createUrl: props.channelCreateUrl,
+                                        csrfToken: props.csrfToken,
+
+                                        'onUpdate:modelValue': (value) => {
+                                            props.form.channel = value;
+                                        },
+
+                                        'onUpdate:userChannelId': (value) => {
+                                            props.form.user_channel_id = value;
+                                        },
+                                    }
+                                ),
+
+                                // Quantity and date
+                                h(
+                                    'div',
+                                    {
+                                        class: 'grid grid-cols-2 gap-3',
+                                    },
+                                    [
+                                        h('div', {}, [
+                                            h(
+                                                'label',
+                                                {
+                                                    class: 'text-sm font-bold text-slate-700',
+                                                },
+                                                'Jumlah Terjual'
+                                            ),
+
+                                            h(
+                                                'input',
+                                                {
+                                                    value: props.form.quantity,
+                                                    type: 'number',
+                                                    required: true,
+                                                    min: 1,
+                                                    step: 1,
+
+                                                    class: 'mt-2 w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500',
+
+                                                    onInput: (event) => {
+                                                        props.form.quantity = event.target.value;
+                                                    },
+                                                }
+                                            ),
+                                        ]),
+
+                                        h('div', {}, [
+                                            h(
+                                                'label',
+                                                {
+                                                    class: 'text-sm font-bold text-slate-700',
+                                                },
+                                                'Tanggal'
+                                            ),
+
+                                            h(
+                                                'input',
+                                                {
+                                                    value: props.form.sale_date,
+                                                    type: 'date',
+
+                                                    class: 'mt-2 w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500',
+
+                                                    onInput: (event) => {
+                                                        props.form.sale_date = event.target.value;
+                                                    },
+                                                }
+                                            ),
+                                        ]),
+                                    ]
+                                ),
+
+                                // Platform fee
+                                h('div', {}, [
+                                    h(
+                                        'label',
+                                        {
+                                            class: 'text-sm font-bold text-slate-700',
+                                        },
+                                        'Biaya Platform'
+                                    ),
+
+                                    h(
+                                        'input',
+                                        {
+                                            value: props.form.platform_fee,
+                                            type: 'text',
+                                            inputmode: 'numeric',
+                                            placeholder: 'Contoh: 2.000',
+
+                                            class: 'mt-2 w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500',
+
+                                            onInput: (event) => {
+                                                props.form.platform_fee = formatRibuan(
+                                                    event.target.value
+                                                );
+                                            },
+                                        }
+                                    ),
+                                ]),
+
+                                // Status
+                                h('div', {}, [
+                                    h(
+                                        'label',
+                                        {
+                                            class: 'text-sm font-bold text-slate-700',
+                                        },
+                                        'Status'
+                                    ),
+
+                                    h(
+                                        'select',
+                                        {
+                                            value: props.form.status,
+
+                                            class: 'mt-2 w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500',
+
+                                            onChange: (event) => {
+                                                props.form.status = event.target.value;
+                                            },
+                                        },
+                                        [
+                                            h('option', { value: 'Selesai' }, 'Selesai'),
+                                            h('option', { value: 'Diproses' }, 'Diproses'),
+                                            h('option', { value: 'Belum Bayar' }, 'Belum Bayar'),
+                                        ]
+                                    ),
+                                ]),
+
+                                // Note
+                                h('div', {}, [
+                                    h(
+                                        'label',
+                                        {
+                                            class: 'text-sm font-bold text-slate-700',
+                                        },
+                                        'Catatan'
+                                    ),
+
+                                    h(
+                                        'textarea',
+                                        {
+                                            value: props.form.note,
+                                            rows: 3,
+
+                                            class: 'mt-2 w-full px-4 py-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500',
+
+                                            onInput: (event) => {
+                                                props.form.note = event.target.value;
+                                            },
+                                        }
+                                    ),
+                                ]),
+
+                                // Submit
+                                h(
+                                    'button',
+                                    {
+                                        type: 'submit',
+                                        disabled: props.saving,
+
+                                        class: 'w-full py-3 rounded-xl bg-emerald-500 text-white text-sm font-bold hover:bg-emerald-600 disabled:opacity-50 transition',
+                                    },
+                                    props.saving
+                                        ? 'Menyimpan...'
+                                        : props.submitLabel
+                                ),
+                            ]
+                        ),
+                    ]
+                ),
+            ]
+        );
     },
 });
+
+/*
+|--------------------------------------------------------------------------
+| Main Component Props
+|--------------------------------------------------------------------------
+*/
 
 const props = defineProps({
-    dataUrl: { type: String, required: true },
-    createUrl: { type: String, required: true },
-    editBaseUrl: { type: String, required: true },
-    csrfToken: { type: String, required: true },
+    dataUrl: {
+        type: String,
+        required: true,
+    },
+
+    createUrl: {
+        type: String,
+        required: true,
+    },
+
+    editBaseUrl: {
+        type: String,
+        required: true,
+    },
+
+    channelSearchUrl: {
+        type: String,
+        required: true,
+    },
+
+    channelSelectUrl: {
+        type: String,
+        required: true,
+    },
+
+    channelCreateUrl: {
+        type: String,
+        required: true,
+    },
+
+    csrfToken: {
+        type: String,
+        required: true,
+    },
 });
+
+/*
+|--------------------------------------------------------------------------
+| Reactive State
+|--------------------------------------------------------------------------
+*/
 
 const sales = ref([]);
 const productsForSelect = ref([]);
 const channels = ref([]);
+
 const loading = ref(false);
 const saving = ref(false);
+
 const showCreateModal = ref(false);
 const showEditModal = ref(false);
+
 const debounceTimer = ref(null);
 
 const filters = reactive({
@@ -560,9 +879,16 @@ const meta = reactive({
     total: 0,
 });
 
+/*
+|--------------------------------------------------------------------------
+| Create Form
+|--------------------------------------------------------------------------
+*/
+
 const createForm = reactive({
     product_id: '',
     channel: '',
+    user_channel_id: null,
     quantity: 1,
     platform_fee: '',
     status: 'Selesai',
@@ -570,10 +896,17 @@ const createForm = reactive({
     sale_date: new Date().toISOString().slice(0, 10),
 });
 
+/*
+|--------------------------------------------------------------------------
+| Edit Form
+|--------------------------------------------------------------------------
+*/
+
 const editForm = reactive({
     id: null,
     product_id: '',
     channel: '',
+    user_channel_id: null,
     quantity: 1,
     platform_fee: '',
     status: 'Selesai',
@@ -581,74 +914,138 @@ const editForm = reactive({
     sale_date: '',
 });
 
+/*
+|--------------------------------------------------------------------------
+| Computed
+|--------------------------------------------------------------------------
+*/
+
 const hasActiveFilter = computed(() => {
-    return Boolean(filters.search || filters.channel || filters.sort !== 'latest');
+    return Boolean(
+        filters.search ||
+        filters.channel ||
+        filters.sort !== 'latest'
+    );
 });
 
-const cleanNumber = (value) => String(value || '').replace(/\D/g, '');
+/*
+|--------------------------------------------------------------------------
+| Display Helpers
+|--------------------------------------------------------------------------
+*/
 
 const getInitial = (name) => {
-    if (!name) return 'S';
+    if (!name) {
+        return 'S';
+    }
+
     return name.charAt(0).toUpperCase();
 };
 
 const channelClass = (channel) => {
     const value = String(channel || '').toLowerCase();
 
-    if (value.includes('shopee')) return 'bg-orange-50 text-orange-700';
-    if (value.includes('tiktok')) return 'bg-slate-900 text-white';
-    if (value.includes('gofood')) return 'bg-emerald-50 text-emerald-700';
-    if (value.includes('grab')) return 'bg-green-50 text-green-700';
-    if (value.includes('whatsapp')) return 'bg-emerald-50 text-emerald-700';
-    if (value.includes('instagram')) return 'bg-pink-50 text-pink-700';
-    if (value.includes('tokopedia')) return 'bg-green-50 text-green-700';
-    if (value.includes('offline')) return 'bg-slate-100 text-slate-700';
+    if (value.includes('shopee')) {
+        return 'bg-orange-50 text-orange-700';
+    }
+
+    if (value.includes('tiktok')) {
+        return 'bg-slate-900 text-white';
+    }
+
+    if (value.includes('gofood')) {
+        return 'bg-emerald-50 text-emerald-700';
+    }
+
+    if (value.includes('grab')) {
+        return 'bg-green-50 text-green-700';
+    }
+
+    if (value.includes('whatsapp')) {
+        return 'bg-emerald-50 text-emerald-700';
+    }
+
+    if (value.includes('instagram')) {
+        return 'bg-pink-50 text-pink-700';
+    }
+
+    if (value.includes('tokopedia')) {
+        return 'bg-green-50 text-green-700';
+    }
+
+    if (value.includes('offline')) {
+        return 'bg-slate-100 text-slate-700';
+    }
 
     return 'bg-blue-50 text-blue-700';
 };
+
+/*
+|--------------------------------------------------------------------------
+| Fetch Sales
+|--------------------------------------------------------------------------
+*/
 
 const fetchSales = async () => {
     loading.value = true;
 
     const params = new URLSearchParams();
 
-    if (filters.search) params.append('search', filters.search);
-    if (filters.channel) params.append('channel', filters.channel);
-    if (filters.sort) params.append('sort', filters.sort);
+    if (filters.search) {
+        params.append('search', filters.search);
+    }
+
+    if (filters.channel) {
+        params.append('channel', filters.channel);
+    }
+
+    if (filters.sort) {
+        params.append('sort', filters.sort);
+    }
 
     params.append('page', filters.page);
 
     try {
-        const response = await fetch(`${props.dataUrl}?${params.toString()}`, {
-            credentials: 'same-origin',
-            headers: {
-                Accept: 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-            },
-        });
+        const response = await fetch(
+            `${props.dataUrl}?${params.toString()}`,
+            {
+                credentials: 'same-origin',
+
+                headers: {
+                    Accept: 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error(`Gagal mengambil data penjualan: HTTP ${response.status}`);
+        }
 
         const result = await response.json();
 
         sales.value = result.data || [];
         productsForSelect.value = result.products || [];
         channels.value = result.channels || [];
-        channelOptions.forEach((channel) => {
-            if (!channels.value.includes(channel)) {
-                channels.value.push(channel);
-            }
-        });
 
         meta.current_page = result.meta?.current_page || 1;
         meta.last_page = result.meta?.last_page || 1;
         meta.from = result.meta?.from || 0;
         meta.to = result.meta?.to || 0;
         meta.total = result.meta?.total || 0;
+
     } catch (error) {
         console.error('Gagal memuat data penjualan:', error);
     } finally {
         loading.value = false;
     }
 };
+
+/*
+|--------------------------------------------------------------------------
+| Filters
+|--------------------------------------------------------------------------
+*/
 
 const resetFilters = () => {
     filters.search = '';
@@ -660,14 +1057,26 @@ const resetFilters = () => {
 };
 
 const goToPage = (page) => {
-    if (page < 1 || page > meta.last_page) return;
+    if (page < 1 || page > meta.last_page || loading.value) {
+        return;
+    }
 
     filters.page = page;
     fetchSales();
 };
 
+/*
+|--------------------------------------------------------------------------
+| Watch Filters
+|--------------------------------------------------------------------------
+*/
+
 watch(
-    () => [filters.search, filters.channel, filters.sort],
+    () => [
+        filters.search,
+        filters.channel,
+        filters.sort,
+    ],
     () => {
         clearTimeout(debounceTimer.value);
 
@@ -678,9 +1087,16 @@ watch(
     }
 );
 
+/*
+|--------------------------------------------------------------------------
+| Create Modal
+|--------------------------------------------------------------------------
+*/
+
 const resetCreateForm = () => {
     createForm.product_id = '';
     createForm.channel = '';
+    createForm.user_channel_id = null;
     createForm.quantity = 1;
     createForm.platform_fee = '';
     createForm.status = 'Selesai';
@@ -689,18 +1105,35 @@ const resetCreateForm = () => {
 };
 
 const openCreateModal = () => {
+    if (showCreateModal.value || saving.value) {
+        return;
+    }
+
     resetCreateForm();
     showCreateModal.value = true;
 };
 
 const closeCreateModal = () => {
-    showCreateModal.value = false;
+    if (!saving.value) {
+        showCreateModal.value = false;
+    }
 };
 
+/*
+|--------------------------------------------------------------------------
+| Edit Modal
+|--------------------------------------------------------------------------
+*/
+
 const openEditModal = (sale) => {
+    if (saving.value) {
+        return;
+    }
+
     editForm.id = sale.id;
     editForm.product_id = sale.product_id || '';
     editForm.channel = sale.channel || '';
+    editForm.user_channel_id = sale.user_channel_id || null;
     editForm.quantity = sale.quantity_raw ?? 1;
     editForm.platform_fee = formatRibuan(sale.platform_fee_raw);
     editForm.status = sale.status || 'Selesai';
@@ -711,8 +1144,16 @@ const openEditModal = (sale) => {
 };
 
 const closeEditModal = () => {
-    showEditModal.value = false;
+    if (!saving.value) {
+        showEditModal.value = false;
+    }
 };
+
+/*
+|--------------------------------------------------------------------------
+| Build Request Data
+|--------------------------------------------------------------------------
+*/
 
 const buildFormData = (form, method = null) => {
     const formData = new FormData();
@@ -725,6 +1166,7 @@ const buildFormData = (form, method = null) => {
 
     formData.append('product_id', form.product_id);
     formData.append('channel', form.channel || '');
+    formData.append('user_channel_id', form.user_channel_id || '');
     formData.append('quantity', form.quantity);
     formData.append('platform_fee', cleanNumber(form.platform_fee));
     formData.append('status', form.status || 'Selesai');
@@ -734,98 +1176,213 @@ const buildFormData = (form, method = null) => {
     return formData;
 };
 
+/*
+|--------------------------------------------------------------------------
+| Create Sale
+|--------------------------------------------------------------------------
+*/
+
 const createSale = async () => {
+    if (saving.value) {
+        return;
+    }
+
     saving.value = true;
 
     try {
         const response = await fetch(props.createUrl, {
             method: 'POST',
+
             credentials: 'same-origin',
+
             headers: {
                 Accept: 'application/json',
                 'X-CSRF-TOKEN': props.csrfToken,
                 'X-Requested-With': 'XMLHttpRequest',
             },
+
             body: buildFormData(createForm),
         });
 
+        const result = await response.json().catch(() => ({}));
+
         if (!response.ok) {
-            alert(`Gagal menambah penjualan. Status: ${response.status}`);
+            const validationMessage = result.errors
+                ? Object.values(result.errors).flat()[0]
+                : null;
+
+            alert(
+                validationMessage ||
+                result.message ||
+                `Gagal menambah penjualan. Status: ${response.status}`
+            );
+
             return;
         }
 
         showCreateModal.value = false;
-        window.location.reload();
+
+        await fetchSales();
+
+    } catch (error) {
+        console.error('Create sale error:', error);
+        alert('Terjadi kesalahan saat menyimpan penjualan.');
     } finally {
         saving.value = false;
     }
 };
 
+/*
+|--------------------------------------------------------------------------
+| Update Sale
+|--------------------------------------------------------------------------
+*/
+
 const updateSale = async () => {
+    if (saving.value || !editForm.id) {
+        return;
+    }
+
     saving.value = true;
 
     try {
-        const response = await fetch(`${props.editBaseUrl}/${editForm.id}`, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: {
-                Accept: 'application/json',
-                'X-CSRF-TOKEN': props.csrfToken,
-                'X-Requested-With': 'XMLHttpRequest',
-            },
-            body: buildFormData(editForm, 'PUT'),
-        });
+        const response = await fetch(
+            `${props.editBaseUrl}/${editForm.id}`,
+            {
+                method: 'POST',
+
+                credentials: 'same-origin',
+
+                headers: {
+                    Accept: 'application/json',
+                    'X-CSRF-TOKEN': props.csrfToken,
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+
+                body: buildFormData(editForm, 'PUT'),
+            }
+        );
+
+        const result = await response.json().catch(() => ({}));
 
         if (!response.ok) {
-            alert(`Gagal menyimpan penjualan. Status: ${response.status}`);
+            const validationMessage = result.errors
+                ? Object.values(result.errors).flat()[0]
+                : null;
+
+            alert(
+                validationMessage ||
+                result.message ||
+                `Gagal menyimpan penjualan. Status: ${response.status}`
+            );
+
             return;
         }
 
         showEditModal.value = false;
-        window.location.reload();
+
+        await fetchSales();
+
+    } catch (error) {
+        console.error('Update sale error:', error);
+        alert('Terjadi kesalahan saat memperbarui penjualan.');
     } finally {
         saving.value = false;
     }
 };
 
+/*
+|--------------------------------------------------------------------------
+| Delete Sale
+|--------------------------------------------------------------------------
+*/
+
 const deleteSale = async (sale) => {
-    const confirmed = confirm(`Yakin ingin menghapus transaksi "${sale.product_name}"?`);
-
-    if (!confirmed) return;
-
-    const formData = new FormData();
-    formData.append('_token', props.csrfToken);
-    formData.append('_method', 'DELETE');
-
-    const response = await fetch(`${props.editBaseUrl}/${sale.id}`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-            Accept: 'application/json',
-            'X-CSRF-TOKEN': props.csrfToken,
-            'X-Requested-With': 'XMLHttpRequest',
-        },
-        body: formData,
-    });
-
-    if (!response.ok) {
-        alert(`Gagal menghapus penjualan. Status: ${response.status}`);
+    if (saving.value) {
         return;
     }
 
-    window.location.reload();
+    const confirmed = confirm(
+        `Yakin ingin menghapus transaksi "${sale.product_name}"?`
+    );
+
+    if (!confirmed) {
+        return;
+    }
+
+    const formData = new FormData();
+
+    formData.append('_token', props.csrfToken);
+    formData.append('_method', 'DELETE');
+
+    try {
+        const response = await fetch(
+            `${props.editBaseUrl}/${sale.id}`,
+            {
+                method: 'POST',
+
+                credentials: 'same-origin',
+
+                headers: {
+                    Accept: 'application/json',
+                    'X-CSRF-TOKEN': props.csrfToken,
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+
+                body: formData,
+            }
+        );
+
+        const result = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+            alert(
+                result.message ||
+                `Gagal menghapus penjualan. Status: ${response.status}`
+            );
+
+            return;
+        }
+
+        await fetchSales();
+
+    } catch (error) {
+        console.error('Delete sale error:', error);
+        alert('Terjadi kesalahan saat menghapus penjualan.');
+    }
 };
+
+/*
+|--------------------------------------------------------------------------
+| External Create Modal Event
+|--------------------------------------------------------------------------
+*/
 
 const handleExternalCreateModalOpen = () => {
     openCreateModal();
 };
 
+/*
+|--------------------------------------------------------------------------
+| Lifecycle
+|--------------------------------------------------------------------------
+*/
+
 onMounted(() => {
     fetchSales();
-    window.addEventListener('open-create-sale-modal', handleExternalCreateModalOpen);
+
+    window.addEventListener(
+        'open-create-sale-modal',
+        handleExternalCreateModalOpen
+    );
 });
 
 onBeforeUnmount(() => {
-    window.removeEventListener('open-create-sale-modal', handleExternalCreateModalOpen);
+    clearTimeout(debounceTimer.value);
+
+    window.removeEventListener(
+        'open-create-sale-modal',
+        handleExternalCreateModalOpen
+    );
 });
 </script>

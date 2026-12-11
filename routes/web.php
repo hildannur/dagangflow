@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
+use App\Http\Controllers\ChannelController;
 
 Route::get('/', function () {
     return view('welcome');
@@ -343,7 +344,27 @@ Route::middleware(['auth', 'owner', 'demo.readonly'])->group(function () {
     Route::get('/help/support/create', [OwnerSupportController::class, 'create'])->name('owner.support.create');
     Route::post('/help/support', [OwnerSupportController::class, 'store'])->name('owner.support.store');
     Route::get('/help/support/{id}', [OwnerSupportController::class, 'show'])->name('owner.support.show');
-});
+
+    // GLOBAL CHANNEL DIRECTORY
+
+    Route::get(
+        '/channels/search',
+        [ChannelController::class, 'search']
+    )->middleware('throttle:120,1')
+    ->name('channels.search');
+
+    Route::post(
+        '/channels/select',
+        [ChannelController::class, 'select']
+    )->middleware('throttle:20,1')
+    ->name('channels.select');
+
+    Route::post(
+        '/channels/custom',
+        [ChannelController::class, 'storeCustom']
+    )->middleware('throttle:20,1')
+    ->name('channels.custom.store');
+    });
 
 /*
 |--------------------------------------------------------------------------

@@ -172,6 +172,9 @@
             data-data-url="{{ route('sales.data') }}"
             data-create-url="{{ url('/sales') }}"
             data-edit-base-url="{{ url('/sales') }}"
+            data-channel-search-url="{{ route('channels.search') }}"
+            data-channel-select-url="{{ route('channels.select') }}"
+            data-channel-create-url="{{ route('channels.custom.store') }}"
             data-csrf-token="{{ csrf_token() }}"
         ></div>
 
